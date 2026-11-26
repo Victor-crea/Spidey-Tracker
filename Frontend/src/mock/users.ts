@@ -1,0 +1,51 @@
+import type { User } from "@/types";
+export const users: User[] = [
+  {
+    id: "usr-1",
+    name: "Peter Parker",
+    email: "peter@dailybugle.demo",
+    role: "Spider-Man",
+    initials: "PP",
+    active: true,
+  },
+  {
+    id: "usr-2",
+    name: "Miles Morales",
+    email: "miles@dailybugle.demo",
+    role: "Aliado",
+    initials: "MM",
+    active: true,
+  },
+  {
+    id: "usr-3",
+    name: "Gwen Stacy",
+    email: "gwen@dailybugle.demo",
+    role: "Aliado",
+    initials: "GS",
+    active: true,
+  },
+  {
+    id: "usr-4",
+    name: "Mary Jane Watson",
+    email: "mj@dailybugle.demo",
+    role: "Analista",
+    initials: "MJ",
+    active: true,
+  },
+  {
+    id: "usr-5",
+    name: "Ned Leeds",
+    email: "ned@dailybugle.demo",
+    role: "Aliado",
+    initials: "NL",
+    active: false,
+  },
+  {
+    id: "usr-6",
+    name: "Peni Parker",
+    email: "peni@dailybugle.demo",
+    role: "Analista",
+    initials: "PE",
+    active: true,
+  },
+];
