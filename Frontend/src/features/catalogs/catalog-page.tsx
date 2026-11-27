@@ -14,6 +14,7 @@ import { useData } from "@/context/data-context";
 import { categoryService } from "@/services/categoryService";
 import { priorityService } from "@/services/priorityService";
 import { villainService } from "@/services/villainService";
+import { errorMessage } from "@/services/api";
 import type { Category } from "@/types";
 import { toast } from "sonner";
 type Kind = "categories" | "priorities" | "villains";
@@ -102,14 +103,20 @@ function CatalogForm({
       return;
     }
     setBusy(true);
-    const row = { ...values, id: item?.id ?? crypto.randomUUID() };
-    await services[kind].save(row);
-    update((s) => ({
-      ...s,
-      [kind]: item ? s[kind].map((i) => (i.id === row.id ? row : i)) : [...s[kind], row],
-    }));
-    toast.success(item ? "Registro actualizado" : "Registro creado");
-    onClose();
+    try {
+      // Sin id crea (POST) y con id edita (PUT); el id nuevo lo genera MongoDB
+      const row = await services[kind].save(item ? { ...values, id: item.id } : values);
+      update((s) => ({
+        ...s,
+        [kind]: item ? s[kind].map((i) => (i.id === row.id ? row : i)) : [...s[kind], row],
+      }));
+      toast.success(item ? "Registro actualizado" : "Registro creado");
+      onClose();
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo guardar el registro"));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open onOpenChange={onClose}>
@@ -175,10 +182,15 @@ export function CatalogPage({ kind }: { kind: Kind }) {
       setDeleting(null);
       return;
     }
-    await services[kind].remove(deleting.id);
-    update((s) => ({ ...s, [kind]: s[kind].filter((i) => i.id !== deleting.id) }));
-    setDeleting(null);
-    toast.success("Registro eliminado");
+    try {
+      await services[kind].remove(deleting.id);
+      update((s) => ({ ...s, [kind]: s[kind].filter((i) => i.id !== deleting.id) }));
+      toast.success("Registro eliminado");
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo eliminar el registro"));
+    } finally {
+      setDeleting(null);
+    }
   };
   return (
     <AppShell>

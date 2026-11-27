@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const { data } = useData();
+  const { data, loading, error, reload } = useData();
   const path = useLocation({ select: (l) => l.pathname });
   const navigate = useNavigate();
   const current = navigation.find((n) => n.to === path);
@@ -60,7 +60,22 @@ export function AppShell({ children }: { children: ReactNode }) {
     await authService.signOut();
     void navigate({ to: "/login", search: {}, replace: true });
   };
-  if (!checked)
+  if (checked && error)
+    return (
+      <div className="load-map" role="alert">
+        <SpiderIcon size={42} />
+        <p className="mt-4 text-sm">No se pudieron cargar los datos. ¿Está encendido el backend?</p>
+        <div className="mt-4 flex gap-2">
+          <button type="button" className="hud-button" onClick={reload}>
+            Reintentar
+          </button>
+          <button type="button" className="hud-button" onClick={() => void logout()}>
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    );
+  if (!checked || loading)
     return (
       <div className="load-map" role="status" aria-live="polite">
         <SpiderIcon size={42} className="loader-cross" />

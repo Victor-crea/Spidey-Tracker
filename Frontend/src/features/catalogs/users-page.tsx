@@ -5,6 +5,9 @@ import { PageHeading } from "@/components/geotracker/shared";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useData } from "@/context/data-context";
+import { userService } from "@/services/userService";
+import { errorMessage } from "@/services/api";
+import type { User } from "@/types";
 import { toast } from "sonner";
 export function UsersPage() {
   const { data, update } = useData();
@@ -13,6 +16,15 @@ export function UsersPage() {
   const rows = data.users.filter(
     (u) => !search.q || `${u.name} ${u.email}`.toLowerCase().includes(search.q.toLowerCase()),
   );
+  const change = async (u: User, changes: Partial<Pick<User, "role" | "active">>, ok: string) => {
+    try {
+      const saved = await userService.update(u.id, changes);
+      update((s) => ({ ...s, users: s.users.map((row) => (row.id === u.id ? saved : row)) }));
+      toast.success(ok);
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo actualizar al aliado"));
+    }
+  };
   return (
     <AppShell>
       <PageHeading
@@ -68,15 +80,7 @@ export function UsersPage() {
                     <select
                       aria-label={`Rol de ${u.name}`}
                       value={u.role}
-                      onChange={(e) => {
-                        update((s) => ({
-                          ...s,
-                          users: s.users.map((row) =>
-                            row.id === u.id ? { ...row, role: e.target.value } : row,
-                          ),
-                        }));
-                        toast.success("Rol actualizado en la demostración");
-                      }}
+                      onChange={(e) => void change(u, { role: e.target.value }, "Rol actualizado")}
                     >
                       <option>Spider-Man</option>
                       <option>Aliado</option>
@@ -94,13 +98,7 @@ export function UsersPage() {
                     <Switch
                       aria-label={`Acceso de ${u.name}`}
                       checked={u.active}
-                      onCheckedChange={(active) => {
-                        update((s) => ({
-                          ...s,
-                          users: s.users.map((row) => (row.id === u.id ? { ...row, active } : row)),
-                        }));
-                        toast.success("Acceso actualizado en la demostración");
-                      }}
+                      onCheckedChange={(active) => void change(u, { active }, "Acceso actualizado")}
                     />
                   </td>
                 </tr>

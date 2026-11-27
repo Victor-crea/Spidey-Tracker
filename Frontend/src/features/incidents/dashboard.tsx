@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ClientOnly, useSearch, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import {
@@ -38,8 +39,11 @@ import {
   ConfirmDialog,
 } from "@/components/geotracker/shared";
 import { useData } from "@/context/data-context";
-import { filterIncidents, formatDate } from "@/utils/incidents";
+import { formatDate } from "@/utils/incidents";
 import { incidentService } from "@/services/incidentService";
+import { zoneService } from "@/services/zoneService";
+import { errorMessage } from "@/services/api";
+import type { GeoPolygon } from "@/types";
 import { IncidentForm } from "./incident-form";
 import { IncidentDrawer } from "./incident-drawer";
 import type { Incident, Filters } from "@/types";
@@ -74,7 +78,19 @@ export function Dashboard({ view = "dashboard" }: { view?: "dashboard" | "map" |
   const [focused, setFocused] = useState<Incident | null>(null);
   const [deleting, setDeleting] = useState<Incident | null>(null);
   const [busy, setBusy] = useState(false);
-  const filtered = filterIncidents(data.incidents, filters);
+  // Búsqueda y filtros: se resuelven en el BACKEND (?search=&category=&...) y se reflejan en mapa y tabla
+  const [debouncedQ, setDebouncedQ] = useState(filters.q);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQ(filters.q), 300);
+    return () => window.clearTimeout(timer);
+  }, [filters.q]);
+  const { page: _page, ...serverFilters } = filters;
+  const incidentsQuery = useQuery({
+    queryKey: ["incidents", { ...serverFilters, q: debouncedQ }],
+    queryFn: () => incidentService.list({ ...serverFilters, q: debouncedQ }),
+    placeholderData: keepPreviousData,
+  });
+  const filtered = incidentsQuery.data ?? data.incidents;
   const page = Math.max(1, Math.min(search.page ?? 1, Math.ceil(filtered.length / 5) || 1));
   const pages = Math.ceil(filtered.length / 5) || 1;
   const visible =
@@ -96,20 +112,39 @@ export function Dashboard({ view = "dashboard" }: { view?: "dashboard" | "map" |
   const remove = async () => {
     if (!deleting) return;
     setBusy(true);
-    await incidentService.remove(deleting.id);
-    update((s) => ({ ...s, incidents: s.incidents.filter((i) => i.id !== deleting.id) }));
-    if (selected?.id === deleting.id) setSelected(null);
-    setDeleting(null);
-    setBusy(false);
-    toast.success("Alerta eliminada");
+    try {
+      await incidentService.remove(deleting.id);
+      update((s) => ({ ...s, incidents: s.incidents.filter((i) => i.id !== deleting.id) }));
+      if (selected?.id === deleting.id) setSelected(null);
+      setDeleting(null);
+      toast.success("Alerta eliminada");
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo eliminar la alerta"));
+    } finally {
+      setBusy(false);
+    }
   };
   const saveInline = async (row: Incident) => {
-    const saved = await incidentService.update(row);
-    update((s) => ({
-      ...s,
-      incidents: s.incidents.map((i) => (i.id === saved.id ? saved : i)),
-    }));
-    toast.success("Alerta actualizada");
+    try {
+      const saved = await incidentService.update(row);
+      update((s) => ({
+        ...s,
+        incidents: s.incidents.map((i) => (i.id === saved.id ? saved : i)),
+      }));
+      toast.success("Alerta actualizada");
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo actualizar la alerta"));
+      throw error; // el popup se queda en modo edición
+    }
+  };
+  const createZone = async (name: string, geometry: GeoPolygon) => {
+    const saved = await zoneService.create({ name, geometry });
+    update((s) => ({ ...s, zones: [...s.zones, saved] }));
+    return saved;
+  };
+  const deleteZone = async (id: string) => {
+    await zoneService.remove(id);
+    update((s) => ({ ...s, zones: s.zones.filter((z) => z.id !== id) }));
   };
   const exportCsv = () => {
     const header = [
@@ -454,7 +489,8 @@ export function Dashboard({ view = "dashboard" }: { view?: "dashboard" | "map" |
                     onEdit={edit}
                     onDelete={setDeleting}
                     onInlineSave={saveInline}
-                    onZones={(zones) => update((s) => ({ ...s, zones }))}
+                    onZoneCreate={createZone}
+                    onZoneDelete={deleteZone}
                     onMapClick={(lat, lng) => {
                       setCoordinates([lat, lng]);
                       setForm(null);

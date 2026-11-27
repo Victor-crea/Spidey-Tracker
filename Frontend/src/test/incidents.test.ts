@@ -1,13 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { filterIncidents, incidentSchema, parseFilters } from "@/utils/incidents";
 import { incidents } from "@/mock/incidents";
-import {
-  loginSchema,
-  registerSchema,
-  authService,
-  AuthError,
-  DEMO_PASSWORD,
-} from "@/services/authService";
+import { loginSchema, registerSchema, authService } from "@/services/authService";
+import { api } from "@/services/api";
+import { fromApiIncident, toApiIncident, type ApiIncident } from "@/services/adapters";
+import { toQueryParams } from "@/services/incidentService";
+import { getSession, getToken, clearSession } from "@/context/session";
 import { toGeoJSONPoint, latLngsToPolygon } from "@/utils/geojson";
 
 describe("Shared incident filters", () => {
@@ -99,26 +97,86 @@ describe("GeoJSON (orden [longitud, latitud])", () => {
     expect(poly.coordinates[0]?.at(-1)).toEqual([2, 1]);
   });
 });
-describe("Autenticación simulada", () => {
-  it("rechaza credenciales incorrectas con 401", async () => {
-    await expect(
-      authService.signIn({ email: "peter@dailybugle.demo", password: "incorrecta1" }),
-    ).rejects.toMatchObject({ status: 401 });
+describe("Autenticación contra la API", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearSession();
   });
-  it("acepta al usuario de prueba", async () => {
-    const user = await authService.signIn({
-      email: "peter@dailybugle.demo",
-      password: DEMO_PASSWORD,
-    });
-    expect(user.name).toBe("Peter Parker");
-  });
-  it("no permite correos duplicados al registrarse", async () => {
-    const input = {
-      name: "Otro Peter",
-      email: "peter@dailybugle.demo",
-      password: DEMO_PASSWORD,
-      confirm: DEMO_PASSWORD,
+  it("guarda el token y el usuario al iniciar sesión", async () => {
+    const user = {
+      id: "u1",
+      name: "Peter Parker",
+      email: "p@x.com",
+      role: "Spider-Man",
+      initials: "PP",
+      active: true,
     };
-    await expect(authService.signUp(input)).rejects.toBeInstanceOf(AuthError);
+    vi.spyOn(api, "post").mockResolvedValue({ data: { token: "jwt-123", user } });
+    const result = await authService.signIn({ email: "p@x.com", password: "Telarana2026" });
+    expect(result.name).toBe("Peter Parker");
+    expect(getToken()).toBe("jwt-123");
+    expect(getSession()?.id).toBe("u1");
+  });
+  it("no guarda sesión si el servidor responde 401", async () => {
+    vi.spyOn(api, "post").mockRejectedValue(new Error("401"));
+    await expect(
+      authService.signIn({ email: "p@x.com", password: "incorrecta1" }),
+    ).rejects.toThrow();
+    expect(getToken()).toBeNull();
+  });
+  it("cerrar sesión borra el token", async () => {
+    vi.spyOn(api, "post").mockResolvedValue({
+      data: {
+        token: "t",
+        user: {
+          id: "u1",
+          name: "A B C",
+          email: "a@b.com",
+          role: "Aliado",
+          initials: "AB",
+          active: true,
+        },
+      },
+    });
+    await authService.signIn({ email: "a@b.com", password: "12345678" });
+    await authService.signOut();
+    expect(getToken()).toBeNull();
+  });
+});
+describe("Adaptadores API <-> frontend", () => {
+  const apiIncident: ApiIncident = {
+    id: "a1",
+    name: "Venom en Central Park",
+    description: "Descripción suficientemente larga",
+    status: "Detectada",
+    date: "2026-11-20",
+    location: { type: "Point", coordinates: [-73.9654, 40.7829] },
+    category: { id: "c1" },
+    priority: { id: "p1" },
+    villain: null,
+    user: { id: "u1" },
+  };
+  it("convierte GeoJSON [lng, lat] a lat/lng y los populate a ids", () => {
+    const i = fromApiIncident(apiIncident);
+    expect(i.lat).toBe(40.7829);
+    expect(i.lng).toBe(-73.9654);
+    expect(i.category).toBe("c1");
+    expect(i.villain).toBe("");
+  });
+  it("envía la ubicación como Point [lng, lat] y el villano vacío como null", () => {
+    const body = toApiIncident({ ...fromApiIncident(apiIncident) });
+    expect(body.location).toEqual({ type: "Point", coordinates: [-73.9654, 40.7829] });
+    expect(body.villain).toBeNull();
+  });
+  it("manda los filtros como query params del backend", () => {
+    expect(toQueryParams({ q: "venom", category: "c1", status: "" })).toEqual({
+      search: "venom",
+      category: "c1",
+      priority: undefined,
+      villain: undefined,
+      user: undefined,
+      status: undefined,
+      date: undefined,
+    });
   });
 });

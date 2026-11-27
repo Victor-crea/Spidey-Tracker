@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useData } from "@/context/data-context";
-import { getSession } from "@/context/session";
+import { getSession, setSession } from "@/context/session";
+import { errorMessage } from "@/services/api";
 import { userService } from "@/services/userService";
 import { toast } from "sonner";
 const schema = z.object({
@@ -35,16 +36,16 @@ export function ProfilePage() {
   const submit = async (values: z.infer<typeof schema>) => {
     if (!user) return;
     setBusy(true);
-    const initials = values.name
-      .split(" ")
-      .map((n) => n.slice(0, 1))
-      .slice(0, 2)
-      .join("")
-      .toUpperCase();
-    const saved = await userService.save({ ...user, ...values, initials });
-    update((s) => ({ ...s, users: s.users.map((u) => (u.id === user.id ? saved : u)) }));
-    setBusy(false);
-    toast.success("Perfil actualizado");
+    try {
+      const saved = await userService.update(user.id, values);
+      update((s) => ({ ...s, users: s.users.map((u) => (u.id === user.id ? saved : u)) }));
+      setSession(saved); // actualiza el nombre que se ve en la cabecera
+      toast.success("Perfil actualizado");
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo actualizar el perfil"));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <AppShell>

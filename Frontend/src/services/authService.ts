@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { simulated } from "./api";
-import { users } from "@/mock/users";
+import { api } from "./api";
+import { fromApiUser } from "./adapters";
 import { clearSession, setSession } from "@/context/session";
 import type { User } from "@/types";
+
 export const loginSchema = z.object({
   email: z.string().trim().email("Ingresa un correo válido"),
   password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres"),
@@ -16,53 +17,33 @@ export const registerSchema = loginSchema
     message: "Las contraseñas no coinciden",
     path: ["confirm"],
   });
-export class AuthError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-/**
- * Cuentas simuladas SOLO para la demo del frontend.
- * Con el backend, la contraseña se guarda cifrada (bcrypt) en MongoDB y nunca viaja ni se guarda en texto plano.
- */
+
+/** Usuario de prueba creado por `npm run seed` en el backend. */
+export const DEMO_EMAIL = "peter@dailybugle.demo";
 export const DEMO_PASSWORD = "Telarana2026";
-const accounts = new Map<string, { password: string; user: User }>(
-  users.map((u) => [u.email.toLowerCase(), { password: DEMO_PASSWORD, user: u }]),
-);
+
+interface AuthResponse {
+  token: string;
+  user: User;
+}
+
 export const authService = {
   signIn: async (input: z.infer<typeof loginSchema>) => {
-    const v = loginSchema.parse(input);
-    const account = accounts.get(v.email.toLowerCase());
-    if (!account || account.password !== v.password || !account.user.active)
-      throw new AuthError("Correo o contraseña incorrectos", 401);
-    setSession(account.user);
-    return simulated(account.user);
+    const { email, password } = loginSchema.parse(input);
+    const { data } = await api.post<AuthResponse>("/auth/login", { email, password });
+    const user = fromApiUser(data.user);
+    setSession(user, data.token);
+    return user;
   },
   signUp: async (input: z.infer<typeof registerSchema>) => {
-    const v = registerSchema.parse(input);
-    if (accounts.has(v.email.toLowerCase()))
-      throw new AuthError("Ya existe una cuenta con ese correo", 400);
-    const user: User = {
-      id: crypto.randomUUID(),
-      name: v.name,
-      email: v.email,
-      role: "Aliado",
-      initials: v.name
-        .split(/\s+/)
-        .map((p) => p[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase(),
-      active: true,
-    };
-    accounts.set(v.email.toLowerCase(), { password: v.password, user });
-    setSession(user);
-    return simulated(user);
+    const { name, email, password } = registerSchema.parse(input);
+    const { data } = await api.post<AuthResponse>("/auth/register", { name, email, password });
+    const user = fromApiUser(data.user);
+    setSession(user, data.token);
+    return user;
   },
-  signOut: () => {
+  signOut: async () => {
     clearSession();
-    return simulated(true);
+    return true;
   },
 };

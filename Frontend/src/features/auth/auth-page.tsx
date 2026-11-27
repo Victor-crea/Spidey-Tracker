@@ -12,10 +12,10 @@ import {
   loginSchema,
   registerSchema,
   authService,
-  AuthError,
+  DEMO_EMAIL,
   DEMO_PASSWORD,
 } from "@/services/authService";
-import { useData } from "@/context/data-context";
+import { errorMessage } from "@/services/api";
 import { toast } from "sonner";
 const formSchema = z.object({
   email: z.string().trim().email("Ingresa un correo válido"),
@@ -30,7 +30,6 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
-  const { update } = useData();
   const navigate = useNavigate();
   const {
     register,
@@ -58,8 +57,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     setBusy(true);
     try {
       if (isRegister) {
-        const user = await authService.signUp(registerSchema.parse(values));
-        update((s) => ({ ...s, users: [user, ...s.users] }));
+        await authService.signUp(registerSchema.parse(values));
         toast.success("¡Bienvenido al equipo! Cuenta creada");
       } else {
         await authService.signIn(loginSchema.parse(values));
@@ -67,8 +65,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
       }
       await navigate({ to: "/", search: {} });
     } catch (error) {
-      const message =
-        error instanceof AuthError ? error.message : "No se pudo completar la operación";
+      const message = errorMessage(error, "No se pudo completar la operación");
       setFormError(message);
       toast.error(message);
     } finally {
@@ -201,7 +198,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           </div>
           <div className="demo-credentials">
             <strong>Usuario de prueba</strong>
-            <span>peter@dailybugle.demo</span>
+            <span>{DEMO_EMAIL}</span>
             <span>{DEMO_PASSWORD}</span>
           </div>
           <small className="mt-7 block text-center">© 2026 Spidey Tracker</small>

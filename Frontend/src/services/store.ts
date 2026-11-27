@@ -1,15 +1,34 @@
 import { queryOptions } from "@tanstack/react-query";
-import { incidents } from "@/mock/incidents";
-import { categories } from "@/mock/categories";
-import { priorities } from "@/mock/priorities";
-import { villains } from "@/mock/villains";
-import { users } from "@/mock/users";
-import { zones } from "@/mock/zones";
 import type { Store } from "@/types";
-import { simulated } from "./api";
-export const initialStore: Store = { incidents, categories, priorities, villains, users, zones };
+import { incidentService } from "./incidentService";
+import { categoryService } from "./categoryService";
+import { priorityService } from "./priorityService";
+import { villainService } from "./villainService";
+import { userService } from "./userService";
+import { zoneService } from "./zoneService";
+
+export const emptyStore: Store = {
+  incidents: [],
+  categories: [],
+  priorities: [],
+  villains: [],
+  users: [],
+  zones: [],
+};
+
+/** Carga todo desde la API (MongoDB) en paralelo. Solo se ejecuta con sesión iniciada. */
 export const storeOptions = queryOptions({
   queryKey: ["geotracker"],
-  queryFn: () => simulated(initialStore),
-  staleTime: Infinity,
+  queryFn: async (): Promise<Store> => {
+    const [incidents, categories, priorities, villains, users, zones] = await Promise.all([
+      incidentService.list(),
+      categoryService.list(),
+      priorityService.list(),
+      villainService.list(),
+      userService.list(),
+      zoneService.list(),
+    ]);
+    return { incidents, categories, priorities, villains, users, zones };
+  },
+  staleTime: 60_000,
 });

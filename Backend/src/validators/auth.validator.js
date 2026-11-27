@@ -13,7 +13,12 @@ export const loginSchema = z.object({
 
 export const updateUserSchema = z
   .object({
+    name: z.string().trim().min(3, "Ingresa al menos 3 caracteres").max(100).optional(),
+    email: z.string().trim().toLowerCase().email("Ingresa un correo válido").max(255).optional(),
     role: z.enum(["Spider-Man", "Aliado", "Analista"]).optional(),
     active: z.boolean().optional(),
   })
-  .refine((v) => v.role !== undefined || v.active !== undefined, "Envía al menos un campo (role o active)");
+  .refine(
+    (v) => Object.values(v).some((value) => value !== undefined),
+    "Envía al menos un campo (name, email, role o active)",
+  );

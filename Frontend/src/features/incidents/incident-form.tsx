@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { incidentSchema, type IncidentInput } from "@/utils/incidents";
 import { useData } from "@/context/data-context";
 import { incidentService } from "@/services/incidentService";
+import { errorMessage } from "@/services/api";
+import { getSession } from "@/context/session";
 import type { Incident } from "@/types";
 import { toast } from "sonner";
 export function IncidentForm({
@@ -34,7 +36,7 @@ export function IncidentForm({
       priority: data.priorities[2]?.id ?? "",
       villain: "",
       status: "Detectada",
-      user: data.users[0]?.id ?? "",
+      user: getSession()?.id ?? data.users[0]?.id ?? "",
       date: "2026-11-25",
       lat: coordinates?.[0] ?? 40.7484,
       lng: coordinates?.[1] ?? -73.9857,
@@ -54,8 +56,8 @@ export function IncidentForm({
       }));
       toast.success(incident ? "Alerta actualizada" : "Alerta registrada");
       onClose();
-    } catch {
-      toast.error("No se pudo guardar la alerta");
+    } catch (error) {
+      toast.error(errorMessage(error, "No se pudo guardar la alerta"));
     } finally {
       setBusy(false);
     }

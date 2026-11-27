@@ -11,8 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { StatusBadge, PriorityLabel } from "@/components/geotracker/shared";
 import { latLngsToPolygon, polygonToLatLngs } from "@/utils/geojson";
-import { loadZones, saveZones } from "@/utils/zones-storage";
-import type { Incident, Store, Zone } from "@/types";
+import { errorMessage } from "@/services/api";
+import type { GeoPolygon, Incident, Store, Zone } from "@/types";
 import { toast } from "sonner";
 maplibregl.setWorkerUrl(workerUrl);
 interface Props {
@@ -22,7 +22,8 @@ interface Props {
   onEdit: (i: Incident) => void;
   onDelete: (i: Incident) => void;
   onInlineSave: (i: Incident) => Promise<void>;
-  onZones: (zones: Zone[]) => void;
+  onZoneCreate: (name: string, geometry: GeoPolygon) => Promise<Zone>;
+  onZoneDelete: (id: string) => Promise<void>;
   onMapClick: (lat: number, lng: number) => void;
   adding: boolean;
   drawing: boolean;
@@ -36,7 +37,7 @@ function Controls(props: Props) {
   const map = useMap();
   const [pending, setPending] = useState<ZoneLayer | null>(null);
   const [zoneName, setZoneName] = useState("");
-  const zoneApi = useRef<{ finish: (l: ZoneLayer, name: string) => void } | null>(null);
+  const zoneApi = useRef<{ finish: (l: ZoneLayer, name: string) => Promise<void> } | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const base = useRef<L.Layer | null>(null);
@@ -58,28 +59,21 @@ function Controls(props: Props) {
         direction: "center",
         className: "zone-label",
       });
-    const serialize = () => {
-      const zones: Zone[] = drawn
-        .filter((l) => map.hasLayer(l))
-        .flatMap((layer) => {
-          const coords = layer.getLatLngs()[0];
-          if (!Array.isArray(coords)) return [];
-          return [
-            {
-              id: layer.zoneId ?? crypto.randomUUID(),
-              name: layer.zoneName ?? "Zona sin nombre",
-              geometry: latLngsToPolygon(coords as L.LatLng[]),
-            },
-          ];
-        });
-      saveZones(zones);
-      latest.current.onZones(zones);
-    };
     const color = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
     const zoneStyle = { color, fillColor: color, fillOpacity: 0.12, weight: 2, dashArray: "6 4" };
+    // Elimina la zona en el backend (MongoDB) y luego del mapa
+    const deleteZone = async (layer: ZoneLayer) => {
+      if (!layer.zoneId) return;
+      try {
+        await latest.current.onZoneDelete(layer.zoneId);
+        layer.remove();
+        toast.success("Zona eliminada");
+      } catch (error) {
+        toast.error(errorMessage(error, "No se pudo eliminar la zona"));
+      }
+    };
     const attach = (layer: ZoneLayer) => {
       label(layer);
-      layer.on("pm:edit", serialize);
       layer.on("click", () => {
         if (map.pm.globalRemovalModeEnabled() || map.pm.globalDrawModeEnabled()) return;
         const box = document.createElement("div");
@@ -90,20 +84,16 @@ function Controls(props: Props) {
         btn.className = "zone-delete";
         btn.textContent = "Eliminar zona";
         btn.onclick = () => {
-          layer.remove();
-          serialize();
-          toast.success("Zona eliminada");
+          layer.closePopup();
+          void deleteZone(layer);
         };
         box.append(title, document.createElement("br"), btn);
         layer.bindPopup(box).openPopup();
       });
       drawn.push(layer);
     };
-    // Las zonas guardadas se cargan de nuevo al abrir la aplicación y permanecen hasta eliminarlas.
-    const saved = loadZones();
-    const initialZones = saved ?? latest.current.data.zones;
-    if (saved) latest.current.onZones(saved);
-    for (const z of initialZones) {
+    // Las zonas guardadas en MongoDB se cargan de nuevo al abrir la aplicación y permanecen hasta eliminarlas.
+    for (const z of latest.current.data.zones) {
       const layer: ZoneLayer = L.polygon(polygonToLatLngs(z), zoneStyle);
       layer.zoneId = z.id;
       layer.zoneName = z.name;
@@ -111,12 +101,18 @@ function Controls(props: Props) {
       attach(layer);
     }
     zoneApi.current = {
-      finish: (layer, name) => {
-        layer.zoneId = crypto.randomUUID();
-        layer.zoneName = name;
-        attach(layer);
-        serialize();
-        toast.success("Zona creada");
+      finish: async (layer, name) => {
+        try {
+          const ring = layer.getLatLngs()[0] as L.LatLng[];
+          const saved = await latest.current.onZoneCreate(name, latLngsToPolygon(ring));
+          layer.zoneId = saved.id;
+          layer.zoneName = saved.name;
+          attach(layer);
+          toast.success("Zona guardada");
+        } catch (error) {
+          layer.remove();
+          toast.error(errorMessage(error, "No se pudo guardar la zona"));
+        }
       },
     };
     map.pm.setGlobalOptions({ pathOptions: zoneStyle });
@@ -132,9 +128,19 @@ function Controls(props: Props) {
     };
     map.on("pm:drawend", drawEnd);
     window.addEventListener("keydown", escape);
-    const remove = () => {
-      serialize();
-      toast.success("Zona eliminada");
+    // Borrado con la herramienta de la barra (modo eliminar): se confirma en el backend; si falla, la zona vuelve
+    const remove = (event: L.LeafletEvent) => {
+      const layer = (event as L.LeafletEvent & { layer: ZoneLayer }).layer;
+      if (!layer.zoneId) return;
+      void (async () => {
+        try {
+          await latest.current.onZoneDelete(layer.zoneId as string);
+          toast.success("Zona eliminada");
+        } catch (error) {
+          layer.addTo(map);
+          toast.error(errorMessage(error, "No se pudo eliminar la zona"));
+        }
+      })();
     };
     const click = (e: L.LeafletMouseEvent) => {
       if (latest.current.adding && !map.pm.globalDrawModeEnabled())
@@ -170,7 +176,7 @@ function Controls(props: Props) {
         drawPolygon: true,
         drawRectangle: true,
         drawCircle: false,
-        editMode: true,
+        editMode: false,
         removalMode: true,
       });
     else {
@@ -216,7 +222,7 @@ function Controls(props: Props) {
   const confirmName = () => {
     const name = zoneName.trim();
     if (!pending || name.length < 2) return;
-    zoneApi.current?.finish(pending, name);
+    void zoneApi.current?.finish(pending, name);
     setPending(null);
   };
   const cancelName = () => {
@@ -300,7 +306,7 @@ function PopupBody({
       await onInlineSave({ ...incident, name, description, category });
       setEditing(false);
     } catch {
-      toast.error("Revisa los datos: el nombre y la descripción son muy cortos");
+      /* el error del servidor ya se mostró; se queda en modo edición */
     } finally {
       setBusy(false);
     }
