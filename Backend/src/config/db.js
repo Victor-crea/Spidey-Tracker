@@ -1,4 +1,5 @@
 import dns from "node:dns";
+
 import mongoose from "mongoose";
 import { env } from "./env.js";
 
